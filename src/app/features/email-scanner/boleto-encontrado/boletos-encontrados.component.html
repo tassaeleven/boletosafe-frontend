@@ -27,6 +27,13 @@
   </div>
 </div>
 
+@if (emailScannerStore.mensagemSincronizacao()) {
+<p class="sucesso" role="status">
+  <mat-icon>check_circle</mat-icon>
+  {{ emailScannerStore.mensagemSincronizacao() }}
+</p>
+}
+
 @if (emailScannerStore.erroSincronizacao()) {
 <p class="erro" role="alert">
   <mat-icon>error</mat-icon>

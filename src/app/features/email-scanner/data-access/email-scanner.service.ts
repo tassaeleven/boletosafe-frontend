@@ -24,6 +24,14 @@ export class EmailScannerService {
     });
   }
 
+  // GET /api/v1/email-scanner/google/status — diz se a sessão atual já está conectada ao Google
+  statusGoogle(usuarioId: number): Observable<{ conectado: boolean }> {
+    return this.http.get<{ conectado: boolean }>(`${this.baseUrl}/google/status`, {
+      params: { usuarioId },
+      withCredentials: true,
+    });
+  }
+
   cadastrarPerfilSenha(payload: CadastrarPerfilSenhaRequest): Observable<void> {
     return this.http.post<void>(`${this.baseUrl}/perfil-senha`, payload);
   }
