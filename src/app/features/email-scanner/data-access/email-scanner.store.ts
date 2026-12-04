@@ -1,5 +1,5 @@
 import { computed, effect, inject } from '@angular/core';
-import { httpResource } from '@angular/common/http';
+import { HttpErrorResponse, httpResource } from '@angular/common/http';
 import {
   patchState,
   signalStore,
@@ -23,6 +23,8 @@ type EmailScannerState = {
   boletosSincronizados: BoletoEncontrado[] | null;
   sincronizando: boolean;
   erroSincronizacao: string | null;
+  mensagemSincronizacao: string | null;
+  googleConectado: boolean;
   desbloqueandoId: number | null;
   erroDesbloqueioId: number | null;
   erroDesbloqueio: string | null;
@@ -35,6 +37,8 @@ const initialState: EmailScannerState = {
   boletosSincronizados: null,
   sincronizando: false,
   erroSincronizacao: null,
+  mensagemSincronizacao: null,
+  googleConectado: false,
   desbloqueandoId: null,
   erroDesbloqueioId: null,
   erroDesbloqueio: null,
@@ -42,6 +46,23 @@ const initialState: EmailScannerState = {
   perfilSenhaSalvo: false,
   erroPerfilSenha: null,
 };
+
+// Mostra o motivo real devolvido pelo back ({ mensagem }) em vez de um texto genérico.
+function mensagemDeErro(erro: unknown): string {
+  if (erro instanceof HttpErrorResponse) {
+    if (erro.status === 0) {
+      return 'Não foi possível falar com o serviço de e-mail. Se ele estava hibernando, aguarde cerca de 1 minuto e tente de novo.';
+    }
+    const mensagem = erro.error?.mensagem;
+    if (typeof mensagem === 'string' && mensagem) {
+      return mensagem;
+    }
+    if (erro.status === 401) {
+      return 'Sua sessão com o Google não foi reconhecida. Clique em "Conectar com o Google" e tente de novo.';
+    }
+  }
+  return 'Não foi possível sincronizar com o Gmail. Tente novamente em instantes.';
+}
 
 const MAX_TENTATIVAS_ANALISE = 8;
 const INTERVALO_ANALISE_MS = 3000;
@@ -124,25 +145,57 @@ export const EmailScannerStore = signalStore(
     },
   })),
   withMethods((store, emailScannerService = inject(EmailScannerService)) => ({
+        // Pergunta ao back se esta sessão já está conectada ao Google.
+    verificarGoogle: rxMethod<number>(
+      pipe(
+        switchMap((usuarioId) =>
+          emailScannerService.statusGoogle(usuarioId).pipe(
+            tap(({ conectado }) => patchState(store, { googleConectado: conectado })),
+            catchError(() => of(null)),
+          ),
+        ),
+      ),
+    ),
+
     sincronizar: rxMethod<number>(
       pipe(
-        tap(() => patchState(store, { sincronizando: true, erroSincronizacao: null })),
-        switchMap((usuarioId) =>
-          emailScannerService.sincronizar(usuarioId).pipe(
+        tap(() =>
+          patchState(store, {
+            sincronizando: true,
+            erroSincronizacao: null,
+            mensagemSincronizacao: null,
+          }),
+        ),
+        switchMap((usuarioId) => {
+          // ids que já estavam na tela antes de sincronizar
+          const idsAntes = new Set(store.boletos().map((b) => b.id));
+          return emailScannerService.sincronizar(usuarioId).pipe(
             tap((boletos) => {
-              patchState(store, { sincronizando: false, boletosSincronizados: boletos });
-              store.recarregar();
-            }),
-            catchError(() => {
+              const novos = boletos.filter((b) => !idsAntes.has(b.id)).length;
               patchState(store, {
                 sincronizando: false,
-                erroSincronizacao:
-                  'Não foi possível sincronizar com o Gmail. Verifique se sua conta Google está conectada.',
+                boletosSincronizados: boletos,
+                googleConectado: true,
+                mensagemSincronizacao:
+                  novos > 0
+                    ? `Sincronizado! ${novos} ${novos === 1 ? 'novo boleto encontrado' : 'novos boletos encontrados'} e enviado${novos === 1 ? '' : 's'} para análise.`
+                    : 'Sincronizado! Não foram encontrados novos boletos para análise.',
+              });
+              store.recarregar();
+            }),
+            catchError((erro) => {
+              patchState(store, {
+                sincronizando: false,
+                erroSincronizacao: mensagemDeErro(erro),
+                googleConectado:
+                  erro instanceof HttpErrorResponse && (erro.status === 409 || erro.status === 401)
+                    ? false
+                    : store.googleConectado(),
               });
               return of(null);
             }),
-          ),
-        ),
+          );
+        }),
       ),
     ),
 
