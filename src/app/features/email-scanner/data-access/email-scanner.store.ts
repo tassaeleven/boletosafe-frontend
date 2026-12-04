@@ -6,6 +6,7 @@ import {
   withComputed,
   withHooks,
   withMethods,
+  withProps,
   withState,
 } from '@ngrx/signals';
 import { rxMethod } from '@ngrx/signals/rxjs-interop';
@@ -51,7 +52,10 @@ const INTERVALO_ANALISE_MS = 3000;
 export const EmailScannerStore = signalStore(
   { providedIn: 'root' },
   withState(initialState),
-  withComputed(({ boletosSincronizados }) => {
+  // Os resources ficam em withProps (e não em withComputed): tudo que sai de
+  // withComputed vira um computed() memoizado, e um "recarregar" dentro dele
+  // executaria só uma vez e depois devolveria o valor em cache.
+  withProps(({ boletosSincronizados }) => {
     const boletosResource = httpResource<BoletoEncontrado[]>(
       () => `${environment.emailScannerApiUrl}/email-scanner/boletos`,
     );
@@ -74,38 +78,51 @@ export const EmailScannerStore = signalStore(
         : undefined;
     });
 
+    return {
+      _boletosResource: boletosResource,
+      _analisesResource: analisesResource,
+      _linhasAnalisadas: linhasAnalisadas,
+      boletos,
+    };
+  }),
+  withComputed((store) => {
     const analisePorLinha = computed(
       () =>
         new Map<string, ResumoAnalise>(
-          (analisesResource.hasValue() ? analisesResource.value() : []).map((a) => [
+          (store._analisesResource.hasValue() ? store._analisesResource.value() : []).map((a) => [
             a.linhaDigitavel,
             a,
           ]),
         ),
     );
 
-    // Enviados para análise, mas o resultado ainda não chegou do risk-engine.
-    const analisesPendentes = computed(
-      () => linhasAnalisadas().filter((linha) => !analisePorLinha().has(linha)).length,
-    );
-
     return {
-      boletos,
       carregandoLista: computed(
-        () => boletosSincronizados() === null && boletosResource.isLoading(),
+        () => store.boletosSincronizados() === null && store._boletosResource.isLoading(),
       ),
       erroLista: computed(() =>
-        boletosSincronizados() === null && boletosResource.error()
+        store.boletosSincronizados() === null && store._boletosResource.error()
           ? 'Não foi possível carregar os boletos encontrados.'
           : null,
       ),
-      recarregar: () => boletosResource.reload(),
       analisePorLinha,
-      analisesPendentes,
-      carregandoAnalises: computed(() => analisesResource.isLoading()),
-      recarregarAnalises: () => analisesResource.reload(),
+      // Enviados para análise, mas o resultado ainda não chegou do risk-engine.
+      analisesPendentes: computed(
+        () => store._linhasAnalisadas().filter((linha) => !analisePorLinha().has(linha)).length,
+      ),
+      carregandoAnalises: computed(() => store._analisesResource.isLoading()),
     };
   }),
+  // Métodos de verdade (rodam a cada chamada); ficam antes do bloco abaixo
+  // para o sincronizar/desbloquear poderem usar store.recarregar().
+  withMethods((store) => ({
+    recarregar(): void {
+      store._boletosResource.reload();
+    },
+    recarregarAnalises(): void {
+      store._analisesResource.reload();
+    },
+  })),
   withMethods((store, emailScannerService = inject(EmailScannerService)) => ({
     sincronizar: rxMethod<number>(
       pipe(
