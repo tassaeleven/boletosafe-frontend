@@ -1,6 +1,15 @@
-import { computed } from '@angular/core';
+import { computed, inject } from '@angular/core';
 import { httpResource } from '@angular/common/http';
-import { patchState, signalStore, withComputed, withMethods, withState } from '@ngrx/signals';
+import {
+  patchState,
+  signalStore,
+  withComputed,
+  withMethods,
+  withProps,
+  withState,
+} from '@ngrx/signals';
+import { rxMethod } from '@ngrx/signals/rxjs-interop';
+import { catchError, concatMap, of, pipe, tap } from 'rxjs';
 import { environment } from '../../../../environments/environment';
 import {
   Alerta,
@@ -8,38 +17,33 @@ import {
   AlertasDoBoleto,
   AlertaStatus,
 } from '../../../core/models/alerta.model';
+import { AlertaService } from './alerta.service';
 
-type AlertaFiltro = {
+type AlertaState = {
   status: AlertaStatus | null;
+  excluindoId: number | null;
+  erroExclusao: string | null;
 };
 
-const initialState: AlertaFiltro = { status: null };
+const initialState: AlertaState = { status: null, excluindoId: null, erroExclusao: null };
 
 const pesoSeveridade: Record<AlertaSeveridade, number> = { ALTA: 3, MEDIA: 2, BAIXA: 1 };
 
-// Listagem de alertas é uma leitura simples (GET) que reage a um filtro:
-// aqui sim usamos o padrão resource API (httpResource), como pedido.
 export const AlertaStore = signalStore(
   { providedIn: 'root' },
   withState(initialState),
-  withMethods((store) => ({
-    filtrarPorStatus(status: AlertaStatus | null): void {
-      patchState(store, { status });
-    },
-  })),
-  withComputed((store) => {
-    const alertasResource = httpResource<Alerta[]>(() => {
+  withProps((store) => ({
+    _alertasResource: httpResource<Alerta[]>(() => {
       const status = store.status();
       return {
         url: `${environment.riskEngineApiUrl}/boleto/alertas`,
         params: status ? { status } : undefined,
       };
-    });
+    }),
+  })),
+  withComputed((store) => {
+    const alertas = computed(() => store._alertasResource.value() ?? []);
 
-    const alertas = computed(() => alertasResource.value() ?? []);
-
-    // Agrupa os alertas pelo boleto analisado (analiseRiscoId): análise mais recente
-    // primeiro e, dentro de cada boleto, os alertas mais graves primeiro.
     const boletosComAlertas = computed<AlertasDoBoleto[]>(() => {
       const grupos = new Map<number, AlertasDoBoleto>();
 
@@ -76,11 +80,43 @@ export const AlertaStore = signalStore(
     return {
       alertas,
       boletosComAlertas,
-      carregando: alertasResource.isLoading,
+      carregando: computed(() => store._alertasResource.isLoading()),
       erro: computed(() =>
-        alertasResource.error() ? 'Não foi possível carregar os alertas' : null,
+        store._alertasResource.error() ? 'Não foi possível carregar os alertas' : null,
       ),
-      recarregar: () => alertasResource.reload(),
     };
   }),
+  withMethods((store, alertaService = inject(AlertaService)) => ({
+    filtrarPorStatus(status: AlertaStatus | null): void {
+      patchState(store, { status });
+    },
+
+    recarregar(): void {
+      store._alertasResource.reload();
+    },
+
+    // Exclui os alertas do boleto de um card e atualiza a lista.
+    excluirDoBoleto: rxMethod<number>(
+      pipe(
+        tap((analiseRiscoId) =>
+          patchState(store, { excluindoId: analiseRiscoId, erroExclusao: null }),
+        ),
+        concatMap((analiseRiscoId) =>
+          alertaService.excluirDoBoleto(analiseRiscoId).pipe(
+            tap(() => {
+              patchState(store, { excluindoId: null });
+              store._alertasResource.reload();
+            }),
+            catchError(() => {
+              patchState(store, {
+                excluindoId: null,
+                erroExclusao: 'Não foi possível excluir os alertas deste boleto.',
+              });
+              return of(null);
+            }),
+          ),
+        ),
+      ),
+    ),
+  })),
 );

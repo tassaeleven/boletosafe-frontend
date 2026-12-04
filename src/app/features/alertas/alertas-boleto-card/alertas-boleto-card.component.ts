@@ -1,5 +1,13 @@
 import { CurrencyPipe, DatePipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, input } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  EventEmitter,
+  Output,
+  input,
+  signal,
+} from '@angular/core';
+import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
@@ -17,12 +25,31 @@ import { RiskBadgeComponent } from '../../../shared/ui/risk-badge/risk-badge.com
     MatIconModule,
     MatProgressBarModule,
     RiskBadgeComponent,
+    MatButtonModule,
   ],
   templateUrl: './alertas-boleto-card.component.html',
   styleUrl: './alertas-boleto-card.component.scss',
 })
 export class AlertasBoletoCardComponent {
   grupo = input.required<AlertasDoBoleto>();
+  excluindo = input<boolean>(false);
+
+  @Output() excluir = new EventEmitter<number>();
+
+  protected readonly confirmando = signal(false);
+
+  protected pedirConfirmacao(): void {
+    this.confirmando.set(true);
+  }
+
+  protected cancelar(): void {
+    this.confirmando.set(false);
+  }
+
+  protected confirmar(): void {
+    this.excluir.emit(this.grupo().analiseRiscoId);
+    this.confirmando.set(false);
+  }
 
   protected severidadeRotulo(severidade: AlertaSeveridade): string {
     const rotulos: Record<AlertaSeveridade, string> = {

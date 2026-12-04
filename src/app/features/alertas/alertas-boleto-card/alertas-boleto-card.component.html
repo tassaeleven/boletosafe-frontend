@@ -53,4 +53,28 @@
       </li>
     }
   </ul>
+
+  <div class="boleto__acoes">
+    @if (!confirmando()) {
+      <button
+        mat-button
+        type="button"
+        class="acao-excluir"
+        [disabled]="excluindo()"
+        (click)="pedirConfirmacao()"
+      >
+        <mat-icon>delete_outline</mat-icon>
+        {{ excluindo() ? 'Excluindo…' : 'Excluir alertas' }}
+      </button>
+    } @else {
+      <span class="confirmacao">
+        Excluir {{ grupo().alertas.length === 1 ? 'o alerta' : 'os ' + grupo().alertas.length + ' alertas' }}
+        deste boleto?
+      </span>
+      <button mat-button type="button" (click)="cancelar()">Cancelar</button>
+      <button mat-flat-button type="button" class="confirmar-excluir" (click)="confirmar()">
+        Excluir
+      </button>
+    }
+  </div>
 </mat-card>

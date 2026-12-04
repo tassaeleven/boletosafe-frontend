@@ -1,16 +1,25 @@
 <app-page-hero titulo="Alertas" [subtitulo]="subtitulo()" />
 
-<mat-button-toggle-group
-  class="filtros"
-  aria-label="Filtrar por status"
-  hideSingleSelectionIndicator
-  [value]="alertaStore.status()"
-  (change)="filtrar($event.value)"
->
-  @for (opcao of statusOpcoes; track opcao.rotulo) {
-    <mat-button-toggle [value]="opcao.valor">{{ opcao.rotulo }}</mat-button-toggle>
-  }
-</mat-button-toggle-group>
+<div class="barra">
+  <mat-button-toggle-group
+    class="filtros"
+    aria-label="Filtrar por status"
+    hideSingleSelectionIndicator
+    [value]="alertaStore.status()"
+    (change)="filtrar($event.value)"
+  >
+    @for (opcao of statusOpcoes; track opcao.rotulo) {
+      <mat-button-toggle [value]="opcao.valor">{{ opcao.rotulo }}</mat-button-toggle>
+    }
+  </mat-button-toggle-group>
+</div>
+
+@if (alertaStore.erroExclusao()) {
+  <p class="erro" role="alert">
+    <mat-icon>error</mat-icon>
+    {{ alertaStore.erroExclusao() }}
+  </p>
+}
 
 @if (alertaStore.carregando()) {
   <mat-progress-bar mode="indeterminate" class="carregando"></mat-progress-bar>
@@ -31,7 +40,11 @@
 } @else {
   <div class="lista">
     @for (grupo of alertaStore.boletosComAlertas(); track grupo.analiseRiscoId) {
-      <app-alertas-boleto-card [grupo]="grupo" />
+      <app-alertas-boleto-card
+        [grupo]="grupo"
+        [excluindo]="alertaStore.excluindoId() === grupo.analiseRiscoId"
+        (excluir)="alertaStore.excluirDoBoleto($event)"
+      />
     }
   </div>
 }
